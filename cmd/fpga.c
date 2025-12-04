@@ -344,8 +344,34 @@ static int do_fpga_loadmk(struct cmd_tbl *cmdtp, int flag, int argc,
 			       fit_uname, err);
 			return CMD_RET_FAILURE;
 		}
-
-		return fpga_load(dev, fit_data, data_size, BIT_FULL, 0);
+#if defined(CONFIG_GZIP)
+		/* get fpga component image node offset */
+		int noffset = fit_image_get_node(fit_hdr, fit_uname);
+		if (noffset < 0) {
+			printf("Can't find '%s' FIT subimage\n", fit_uname);
+			return CMD_RET_FAILURE;
+		}
+		void *load_buf = NULL;
+		if (fit_image_check_comp(fit_hdr, noffset, IH_COMP_GZIP)) {
+			puts("FPGA subimage uncompress\n");
+			ulong image_size = ~0UL;
+			/* Allow the image to expand by a factor of 4, should be safe */
+			const size_t load_buf_size = (1 << 20) + data_size * 4;
+			void *load_buf = malloc(load_buf_size);
+			if (gunzip(load_buf, load_buf_size,
+					(void*)fit_data, &image_size) != 0) {
+				puts("GUNZIP: error\n");
+				return CMD_RET_FAILURE;
+			}
+			data_size = image_size;
+			fit_data = load_buf;
+		}
+#endif
+		int ret = fpga_load(dev, fit_data, data_size, BIT_FULL, 0);
+#if defined(CONFIG_GZIP)
+		free(load_buf);
+#endif
+		return ret;
 	}
 #endif
 	default:
